@@ -114,6 +114,18 @@ static char legExternaId[24];
 // vai ao AVPlay, cujo texto o player desenha pelo onsubtitlechange (#122).
 static int legOverlay = -1, legOverlayNoGo = -1;
 
+// Uma faixa que o pipeline da TV consegue desenhar. `numero < 0` e a faixa que
+// so existe na lista do ARQUIVO (faixasmkv.c): o player nunca a listou, entao
+// selectTrack nela nao escreve nada e a TV nao tem o que desenhar. Quando o app
+// desiste de uma dessas, "devolver a TV" nao devolve coisa alguma — e a unica
+// copia do documento estava no overlay que acabou de sair. Foi assim que a
+// legenda sumiu de vez: 404 passageira num Range, no-go definitivo, overlay
+// desligado, e a TV sem faixa nenhuma para por no lugar.
+static int faixaDaTv(int i) {
+  const VideoFaixa *f = video_legenda(i);
+  return f && f->numero >= 0;
+}
+
 // Faixa embutida escolhida ANTES de a sonda do cabecalho voltar (#92, webOS
 // 25). Sem a sonda nao se sabe o codec nem o ordinal, e a 1.4.2 mandava a
 // faixa para a TV EM SILENCIO — sem log, sem aviso — e la ficava: era o "liga
@@ -1699,17 +1711,34 @@ void faixas_atualizar(float dt, Uint32 agora) {
       }
     } else {
       int estavaNaTV = legOverlayTV;
-      legOverlay = -1; legOverlayNoGo = i; legOverlayNoGoEstado = e; legOverlayTV = 0;
-      printf("[legenda] mkvass no-go %d (%s, HTTP %d, curl %d) na faixa %d: a legenda VOLTA para a TV "
-             "(nativa religada)\n", e, motivoNoGo(e), http, curl, i);
-      fflush(stdout);
-      // Aviso na tela: antes a queda era muda e a pessoa so via a legenda
-      // piscar e cortar, sem saber que o app tinha desistido.
-      avisarQueda(e);
-      // O overlay tinha o que colheu antes de desistir: sai, senao a TV e o
-      // app desenhariam a mesma fala.
-      legenda_desligar();
-      if (!estavaNaTV) video_escolher_legenda(i);
+      if (!faixaDaTv(i)) {
+        // Devolver a TV seria desligar o desenho sem ligar nada. Segura o
+        // documento, segue desenhando o que ja foi colhido e volta a tentar
+        // com um recuo longo: a recusa que chegou aqui foi de uma conexao a
+        // mais contra a mesma url que o video esta lendo, e isso passa.
+        if (legOverlayFalhas < 32) legOverlayFalhas++;
+        if (e == MKVASS_NOGO_SEM_RANGE) legOverlayRecusas++;
+        legOverlayRetomar = (agora + 60000u) | 1u;
+        printf("[legenda] faixa %d: o app desistiu (%s, HTTP %d, curl %d) e a TV nao tem esta faixa "
+               "(numero < 0): o app segue desenhando o que colheu e tenta de novo em 60 s\n",
+               i, motivoNoGo(e), http, curl);
+        fflush(stdout);
+        // O aviso da queda existe para explicar por que a legenda da TV nao
+        // apareceu; aqui nao houve queda desenhada, houve perda do documento.
+        player_toast_ex(i18n("Legenda: o servidor recusou a leitura; o app tenta de novo"), 6000, "aj_wifi-off", 1);
+      } else {
+        legOverlay = -1; legOverlayNoGo = i; legOverlayNoGoEstado = e; legOverlayTV = 0;
+        printf("[legenda] mkvass no-go %d (%s, HTTP %d, curl %d) na faixa %d: a legenda VOLTA para a TV "
+               "(nativa religada)\n", e, motivoNoGo(e), http, curl, i);
+        fflush(stdout);
+        // Aviso na tela: antes a queda era muda e a pessoa so via a legenda
+        // piscar e cortar, sem saber que o app tinha desistido.
+        avisarQueda(e);
+        // O overlay tinha o que colheu antes de desistir: sai, senao a TV e o
+        // app desenhariam a mesma fala.
+        legenda_desligar();
+        if (!estavaNaTV) video_escolher_legenda(i);
+      }
     }
   }
   // A sonda voltou para uma faixa escolhida antes dela: agora da para decidir.

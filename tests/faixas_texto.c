@@ -96,6 +96,16 @@ int video_velocidade_bloqueada(void) { return 0; }
 int video_velocidade_atual(void) { return VEL_NORMAL; }
 int video_velocidade_suportada(void) { return 1; }
 
+// Linux stubs: on macOS these come from the .dylib, here they must exist or the
+// link fails and the test cannot run at all. Signatures copied from the headers.
+int ajustes_leg2_op(int campo) { (void)campo; return 0; }
+int ajustes_op_indice(int op) { (void)op; return 0; }
+int assperf_get(int id) { (void)id; return 0; }
+int video_tpk_queimar_voltou(void) { return 0; }
+int legenda2_offset_manual(void) { return 0; }
+void mkvass_retomar(void) {}
+void mkvass_retomar_segurando(void) {}
+
 int main(void) {
   strcpy(faixa.codec, "S_TEXT/UTF8");
 #ifdef NV_ANDROID

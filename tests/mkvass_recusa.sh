@@ -71,12 +71,13 @@ PORTA=$(awk '/porta/{print $2}' "$DIR/porta.txt")
 
 # Pausas encurtadas (-D), como no tests/mkvass.sh: na TV 10-60 s e 0,5-8 s.
 . tests/mkvcore_flag.sh
+# -lm: llround (tempoSrt/tempoAss) is implicit on macOS and not on glibc.
 cc ${MKVCORE_CC[@]+"${MKVCORE_CC[@]}"} -Isrc -I/opt/homebrew/include -O1 -g -Wall -Wno-deprecated-declarations \
   -DMKVASS_PAUSA_CDN_INI_MS=150L -DMKVASS_PAUSA_CDN_MAX_MS=600L \
   -DMKVASS_RECUO_INI_MS=20L -DMKVASS_RECUO_MAX_MS=160L \
   -DREDE_CALMA_INI_MS=600UL -DREDE_CALMA_MAX_MS=2400UL \
   tests/mkvass_recusa.c src/mkvass.c src/fontefamilias.c src/imgsub.c src/pgs.c src/assrender.c src/legenda.c src/asssinais.c tests/mkvass_i18n.c src/rede.c src/redeurl.c \
-  src/dados.c src/mkv.c -o "$DIR/test" -lpthread
+  src/dados.c src/mkv.c -o "$DIR/test" -lpthread -lm
 mkdir "$DIR/dados"
 set +e
 NUVIO_DADOS="$DIR/dados" "$DIR/test" "http://127.0.0.1:$PORTA" > "$DIR/saida.txt" 2>&1
