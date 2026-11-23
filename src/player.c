@@ -27,6 +27,7 @@
 #include "mediaurl.h"
 #include "horafmt.h"
 #include "player.h"
+#include "pulo.h"
 #include "legfontes.h"
 #include "memlog.h"
 #include "dvtela.h"
@@ -482,6 +483,33 @@ static double posGravar(void) {
 #endif
   return p;
 }
+// CAN IT SEEK YET? The rule is in src/pulo.h so the test calls the same one
+// instead of a copy of it (tests/pulo_abertura.sh).
+//
+// The refused-seek state belongs to THIS playback, not to the process, and
+// player_abrir clears both. Without that the stamp came from the previous
+// session: a long earlier session made the age huge at the first frame, so the
+// wait never applied and the protection disappeared silently from the second
+// episode on.
+// Only the Tizen 4/5 build asks: on every other target nv_pulo_pode() answers
+// yes without looking, so sampling the seek state there would be work for an
+// answer nobody reads.
+#ifdef NV_TPK40
+static unsigned puloRecusasVistas;   // video_busca_falhas() value already counted
+static Uint32 puloRecusaEm;          // when that refusal was seen
+#endif
+static int podePular(void) {
+#ifdef NV_TPK40
+  long recusaHaMs = -1;
+  unsigned r = video_busca_falhas();
+  if (r != puloRecusasVistas) { puloRecusasVistas = r; puloRecusaEm = SDL_GetTicks(); }
+  if (r) recusaHaMs = (long)(SDL_GetTicks() - puloRecusaEm);
+  return nv_pulo_pode((double)posSeg, video_busca_em_voo(), recusaHaMs);
+#else
+  return 1;
+#endif
+}
+
 // O fim ZERO do TheIntroDB quer dizer "ate o fim da midia" (intro.c): mirar
 // fim+0.25 ai seria um salto para o COMECO do arquivo — o alvo resolve o nulo.
 static double puloDestino(double fim) { return fim > 0.0 ? fim + .25 : duracaoSeg; }
@@ -1943,6 +1971,12 @@ void player_abrir(int indiceCatalogo, const char *url) {
   desc_episodios_garantir(idx);
   fonteAcaoInvalidar();
   aberto = 1; saindo = 0; pediuSair = 0; barraFoco = 0;
+#ifdef NV_TPK40
+  // The refused-seek wait belongs to this playback: the refusal counter only
+  // grows for the whole process, so without clearing here the stamp would come
+  // from the previous session.
+  puloRecusasVistas = 0; puloRecusaEm = 0;
+#endif
   // Titulo novo: um avanco em curso do anterior mandaria a posicao velha ao
   // pipeline novo assim que o silencio vencesse.
   scrubbing = 0; scrubPassos = 0; scrubTocava = 0; scrubDir = 0; scrubToque = 0; scrubInicio = 0.0;
@@ -5244,7 +5278,7 @@ void player_atualizar(float dt, Uint32 agora) {
       !saindo && !erroFonte && !esperandoFonte && !pedFontes && !pedFaixas &&
       !stream_folha_aberta() && !faixas_aberta() && !episodios_aberto() &&
       !episodios_menu_aberto_qualquer() && !pausao_visivel() &&
-      !video_bufferando_ms() && !creditosAuto.buscaPendente) {
+      !video_bufferando_ms() && !creditosAuto.buscaPendente && podePular()) {
     double fimT = 0.0; int tipoT = 0;
     if (intro_auto_ativo(posSeg, &fimT, &tipoT) &&
         intro_auto_pular(tipoT, fimT, duracaoSeg, ajustes_pular_abertura(), ajustes_pular_resumo(),
