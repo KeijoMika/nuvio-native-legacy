@@ -62,6 +62,8 @@ DSC=$(valor DISCORD_CLIENT_ID)
 # client id never contains one, and a stray space split the compiler flag.
 GDI=$(valor GOOGLE_DRIVE_CLIENT_ID | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 GDS=$(valor GOOGLE_DRIVE_CLIENT_SECRET | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+# The device-side log push was removed (2026-11-23): the log is read over root
+# SSH now, so there is nothing to configure here.
 # A versao do app sai do appinfo.json — FONTE UNICA. Ela ja vivia em tres
 # lugares (appinfo.json, tizen-config.xml e um #define em ajustes.c) e o
 # terceiro ficou parado em 1.0.44 por nove releases: a tela de Ajustes mentia
