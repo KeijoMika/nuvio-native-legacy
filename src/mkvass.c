@@ -674,6 +674,11 @@ static const char *momentoVideo(const Fio *f) {
   pthread_mutex_lock(&estadoDoFio(f)->trava); v = estadoDoFio(f)->videoAberto; pthread_mutex_unlock(&estadoDoFio(f)->trava);
   return v ? "com video aberto" : "antes do video";
 }
+static int videoAbertoAgora(const Fio *f) {
+  int v;
+  pthread_mutex_lock(&estadoDoFio(f)->trava); v = estadoDoFio(f)->videoAberto; pthread_mutex_unlock(&estadoDoFio(f)->trava);
+  return v;
+}
 
 // --- rede, com contagem e teto -----------------------------------------------
 
@@ -836,6 +841,26 @@ static void contarRede(Fio *f, long ms) {
 static int httpDefinitivo(int st, Off ini) {
   return st == 400 || st == 401 || st == 404 || st == 410 || (st == 416 && ini == 0);
 }
+// A 404 on a byte range is not proof the file is gone when the SAME link is
+// playing in the player right now: the player got its ranges out of that url a
+// moment ago. A debrid CDN node refuses the extra connection that way, and this
+// code already reads 403 as that brake (ver httpFreio). Measured on a Q80R: 404
+// near 2.3 GB, video open on the same link, three extra connections up, after
+// the scan had pulled 36 MB/min against a 38 MB/min stream. Calling it
+// permanent is what took the subtitles off the screen for the rest of the
+// session. With the video closed, a 404 is still the honest "this file is not
+// there".
+//
+// The 404 is a brake, not a free pass: every refusal either drops to one
+// connection or, once there is only one left and it is still refused, ends the
+// attempt. `freios` is the count the 403 path already keeps, so a file that is
+// really gone costs MKVASS_PARALELOS refusals at most, not an endless ladder.
+static int freioDos404(int st) { return st == 404 || st == 410; }
+static int httpDefinitivoNoVideo(int st, Off ini, int videoAberto, int paralelos) {
+  if (freioDos404(st) && videoAberto && paralelos <= 1) return 1;   // sem conexao a mais a soltar: o arquivo nao esta la
+  if (freioDos404(st) && videoAberto) return 0;                     // ainda ha conexao a mais: pode ser o no
+  return httpDefinitivo(st, ini);
+}
 // FREIO do CDN: 429 (pedidos demais), 503 (ocupado) e 403 — que os CDNs de
 // debrid tambem usam para "conexoes demais neste link". A resposta e ter UMA
 // conexao extra, nao cinco pedidos seguidos (ver falhou).
@@ -879,7 +904,8 @@ static void falhou(Fio *f, Off ini, long n, int st, int erro, int resto) {
     printf("[mkvass] servidor recusou o resto do Range %lld+%ld (0 bytes depois do corte, %s): "
            "esta tentativa para\n", ini, n, momentoVideo(f));
   }
-  def = httpDefinitivo(st, ini) || (st == 403 && f->paralelos <= 1 && f->freios > 0);
+  def = httpDefinitivoNoVideo(st, ini, videoAbertoAgora(f), f->paralelos) ||
+        (st == 403 && f->paralelos <= 1 && f->freios > 0);
   if (def) {
     if (!f->reresolveu && strcmp(f->url, f->urlOrig)) {
       f->reresolveu = 1;
@@ -892,6 +918,15 @@ static void falhou(Fio *f, Off ini, long n, int st, int erro, int resto) {
       f->falhas = MKVASS_FALHAS_MAX;
       printf("[mkvass] HTTP %d: recusa definitiva, nao adianta tentar de novo\n", st);
     }
+  } else if (freioDos404(st)) {
+    // Same brake as the 403 above: the node is refusing the extra connection,
+    // so drop to the one the video itself needs and keep the byte ranges apart.
+    // This branch and httpDefinitivoNoVideo() read the SAME signal (paralelos),
+    // so a 404 can never be "not definitive" here and then take no action.
+    f->freios++;
+    f->paralelos = 1;
+    printf("[mkvass] HTTP %d com %d conexoes extra: o no recusa conexao a mais, "
+           "1 conexao extra daqui em diante\n", st, MKVASS_PARALELOS);
   } else if (conexaoRecusada(erro)) {
     // #385: o host do video RECUSOU a conexao (no registro do .tpk, o no do
     // CDN do TorBox, 11 vezes em 13-15 s com o video aberto). Nada de mais
@@ -3135,8 +3170,10 @@ static int varrerLaco(Fio *f) {
           }
           if (f->falhas >= MKVASS_FALHAS_MAX) {
             if (definirEstadoSeAtual(f, f->definitivo ? MKVASS_NOGO_HTTP : MKVASS_NOGO_REDE)) {
-              printf("[mkvass] %d Ranges falhados seguidos na varredura: parando esta tentativa "
-                     "(HTTP %d, curl %d)\n", f->falhas, f->ultSt, f->ultErro);
+              // `falhas` is pushed to MKVASS_FALHAS_MAX by the last one that failed,
+              // so printing it claimed five failures after a single 404.
+              printf("[mkvass] Ranges falhados seguidos na varredura: parando esta tentativa "
+                     "(HTTP %d, curl %d)\n", f->ultSt, f->ultErro);
               fflush(stdout);
             }
             return 0;
