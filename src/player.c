@@ -568,28 +568,24 @@ static double posGravar(void) {
 #if defined(NV_TPK) && defined(NV_TPK40)
 static unsigned skipRefusalsSeen;   // video_busca_falhas() value already counted
 static Uint32 skipRefusalAt;        // when that refusal was seen
-static int skipRefusalSeen;         // a refusal happened in THIS playback
+static int skipRefusalSeen;         // a refusal happened in this playback
 static int skipLastType;            // segment type of the last auto-skip attempt
 static double skipLastEnd;          // segment end of the last auto-skip attempt
 static int skipAttempts;            // attempts made for (skipLastType, skipLastEnd)
 static int skipPending;             // 1 while the last auto-skip seek is still unconfirmed
-#endif
-static int canSkip(void) {
-#if defined(NV_TPK) && defined(NV_TPK40)
-  long refusalAgeMs = -1;
+static void observeSkipRefusal(void) {
   unsigned r = video_busca_falhas();
   int inFlight = video_busca_em_voo();
-  // THE COUNTER IS PROCESS-WIDE, THE HOLD IS NOT. `video_busca_falhas()` only grows,
-  // so a refusal from an earlier episode read as a fresh one on every later open —
-  // player_abrir used to zero the seen value, which made `r != skipRefusalsSeen` true on the
-  // first frame and held the skip for 2 s for no reason. Snapshot instead (as
-  // vooFalhas does), and hold only when a refusal happened in this playback.
+  // The counter is process-wide, the hold is not. `video_busca_falhas()` only grows,
+  // so player_abrir snapshots it instead of zeroing, and the hold only arms when a
+  // refusal happened in this playback.
   if (r != skipRefusalsSeen) {
     skipRefusalsSeen = r; skipRefusalAt = SDL_GetTicks(); skipRefusalSeen = 1;
-    // The TV refused the auto-skip seek: clear the mark so the retry after the
-    // hold can run, capped at INTRO_SKIP_MAX_ATTEMPTS per segment.
+    // The TV refused the auto-skip seek: clear the pending seek flag and segment
+    // mark so the retry after the 2 s hold can run, capped at INTRO_SKIP_MAX_ATTEMPTS.
     if (skipPending) {
       skipPending = 0;
+      creditosAuto.buscaPendente = 0;
       if (skipLastType && nv_intro_skip_can_retry(skipAttempts) &&
           intro_auto_ja(skipLastType, skipLastEnd))
         intro_auto_marcar(skipLastType, 0.0);
@@ -597,8 +593,14 @@ static int canSkip(void) {
   } else if (skipPending && !inFlight) {
     skipPending = 0;
   }
+}
+#endif
+static int canSkip(void) {
+#if defined(NV_TPK) && defined(NV_TPK40)
+  long refusalAgeMs = -1;
+  observeSkipRefusal();
   if (skipRefusalSeen) refusalAgeMs = (long)(SDL_GetTicks() - skipRefusalAt);
-  return nv_intro_skip_ready((double)posSeg, inFlight, refusalAgeMs);
+  return nv_intro_skip_ready((double)posSeg, video_busca_em_voo(), refusalAgeMs);
 #else
   return 1;
 #endif
@@ -6100,6 +6102,11 @@ void player_atualizar(float dt, Uint32 agora) {
         audioext_salto_previsto(puloDestino(tr[i].fim));
       }
   }
+#if defined(NV_TPK) && defined(NV_TPK40)
+  // Observe refused seeks before `!creditosAuto.buscaPendente` short-circuits `canSkip()`,
+  // otherwise a refused auto-skip waits 8 s (CREDITOSAUTO_LIMITE_MS) plus the 2 s hold.
+  if (!ehCanal() && comVideo) observeSkipRefusal();
+#endif
   // PULAR SOZINHO (#329/#331): abertura/resumo/creditos com marcador e ajuste ligado. Uma vez por
   // trecho (voltar de proposito para dentro dele nao pula de novo), so tocando de verdade.
   if (!ehCanal() && comVideo && tocando && video_ativo() && video_pronto() && !partesAtiva() &&
