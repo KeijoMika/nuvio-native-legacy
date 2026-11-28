@@ -10,10 +10,10 @@
 #include "../src/intro_skip_gate.h"
 #include <stdio.h>
 
-static int falhas;
-static void ok(int cond, const char *o) {
-  printf("  %-66s %s\n", o, cond ? "ok" : "false");
-  if (!cond) falhas++;
+static int failures;
+static void ok(int cond, const char *label) {
+  printf("  %-66s %s\n", label, cond ? "ok" : "false");
+  if (!cond) failures++;
 }
 
 // The rule is the production one (src/intro_skip_gate.h), called and not copied. A copy would pass with the code broken, which happened twice in this session.
@@ -46,10 +46,14 @@ int main(void) {
        "the skip still lands in the first half of the shortest intro");
   }
 
+  // Retry cap: a refused auto-skip may retry once, then stops so a broken file cannot loop forever.
+  ok(nv_intro_skip_can_retry(1) == 1, "first refusal allows one retry");
+  ok(nv_intro_skip_can_retry(INTRO_SKIP_MAX_ATTEMPTS) == 0, "reaching max attempts stops retrying");
+
   // And the case that must keep working: a resume in the middle, where the position is already past and no seek is in flight.
   ok(canSkip(1200.0, 0, -1) == 1, "a mid-episode resume skips normally");
 
-  if (falhas) { printf("intro_skip_gate: %d false\n", falhas); return 1; }
+  if (failures) { printf("intro_skip_gate: %d false\n", failures); return 1; }
   printf("intro_skip_gate: ok\n");
   return 0;
 }

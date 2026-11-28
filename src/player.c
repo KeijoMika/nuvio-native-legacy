@@ -565,23 +565,40 @@ static double posGravar(void) {
 // Only the Tizen 4/5 build asks: on every other target nv_intro_skip_ready() answers
 // yes without looking, so sampling the seek state there would be work for an
 // answer nobody reads.
-#ifdef NV_TPK40
+#if defined(NV_TPK) && defined(NV_TPK40)
 static unsigned skipRefusalsSeen;   // video_busca_falhas() value already counted
-static Uint32 skipRefusalAt;          // when that refusal was seen
-static int skipRefusalSeen;          // a refusal happened in THIS playback
+static Uint32 skipRefusalAt;        // when that refusal was seen
+static int skipRefusalSeen;         // a refusal happened in THIS playback
+static int skipLastType;            // segment type of the last auto-skip attempt
+static double skipLastEnd;          // segment end of the last auto-skip attempt
+static int skipAttempts;            // attempts made for (skipLastType, skipLastEnd)
+static int skipPending;             // 1 while the last auto-skip seek is still unconfirmed
 #endif
 static int canSkip(void) {
-#ifdef NV_TPK40
+#if defined(NV_TPK) && defined(NV_TPK40)
   long refusalAgeMs = -1;
   unsigned r = video_busca_falhas();
+  int inFlight = video_busca_em_voo();
   // THE COUNTER IS PROCESS-WIDE, THE HOLD IS NOT. `video_busca_falhas()` only grows,
   // so a refusal from an earlier episode read as a fresh one on every later open —
-  // player_abrir used to zero the seen value, which made `r != vistas` true on the
+  // player_abrir used to zero the seen value, which made `r != skipRefusalsSeen` true on the
   // first frame and held the skip for 2 s for no reason. Snapshot instead (as
   // vooFalhas does), and hold only when a refusal happened in this playback.
-  if (r != skipRefusalsSeen) { skipRefusalsSeen = r; skipRefusalAt = SDL_GetTicks(); skipRefusalSeen = 1; }
+  if (r != skipRefusalsSeen) {
+    skipRefusalsSeen = r; skipRefusalAt = SDL_GetTicks(); skipRefusalSeen = 1;
+    // The TV refused the auto-skip seek: clear the mark so the retry after the
+    // hold can run, capped at INTRO_SKIP_MAX_ATTEMPTS per segment.
+    if (skipPending) {
+      skipPending = 0;
+      if (skipLastType && nv_intro_skip_can_retry(skipAttempts) &&
+          intro_auto_ja(skipLastType, skipLastEnd))
+        intro_auto_marcar(skipLastType, 0.0);
+    }
+  } else if (skipPending && !inFlight) {
+    skipPending = 0;
+  }
   if (skipRefusalSeen) refusalAgeMs = (long)(SDL_GetTicks() - skipRefusalAt);
-  return nv_intro_skip_ready((double)posSeg, video_busca_em_voo(), refusalAgeMs);
+  return nv_intro_skip_ready((double)posSeg, inFlight, refusalAgeMs);
 #else
   return 1;
 #endif
@@ -2094,13 +2111,14 @@ void player_abrir(int indiceCatalogo, const char *url) {
   // Fileira de capitulos do titulo anterior nao fica aberta no novo (o indice
   // e a rolagem eram de outra lista).
   capFoco = 0; capSel = 0; capRol = 0.0f;
-#ifdef NV_TPK40
+#if defined(NV_TPK) && defined(NV_TPK40)
   // The refused-seek wait belongs to this playback: the refusal counter only
   // grows for the whole process, so without clearing here the stamp would come
   // from the previous session.
   // Snapshot, do not zero: the counter is process-wide, so zeroing made the first
   // frame of every later episode look like a brand new refusal.
   skipRefusalsSeen = video_busca_falhas(); skipRefusalAt = 0; skipRefusalSeen = 0;
+  skipLastType = 0; skipLastEnd = 0.0; skipAttempts = 0; skipPending = 0;
 #endif
   // Titulo novo: um avanco em curso do anterior mandaria a posicao velha ao
   // pipeline novo assim que o silencio vencesse.
@@ -6099,6 +6117,13 @@ void player_atualizar(float dt, Uint32 agora) {
       pularTrecho(tipoT == INTRO_CREDITOS ? fimT : puloDestino(fimT));
       creditosauto_buscar(&creditosAuto, posSeg);
       video_buscar(posSeg);
+#if defined(NV_TPK) && defined(NV_TPK40)
+      if (skipLastType != tipoT || skipLastEnd != fimT) {
+        skipLastType = tipoT; skipLastEnd = fimT; skipAttempts = 0;
+      }
+      skipAttempts++;
+      skipPending = 1;
+#endif
       player_toast(tipoT == INTRO_RESUMO ? i18n("Resumo pulado") :
                    tipoT == INTRO_CREDITOS ? i18n("Créditos pulados") : i18n("Abertura pulada"), 2200);
       printf("[intro] pulo automatico: tipo=%d ate %.0fs\n", tipoT, fimT); fflush(stdout);

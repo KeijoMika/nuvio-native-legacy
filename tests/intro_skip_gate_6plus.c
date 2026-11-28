@@ -8,19 +8,19 @@
 #include <stdio.h>
 
 int main(void) {
-  struct { double pos; int seekInFlight; long recusa; const char *o; } casos[] = {
+  struct { double pos; int seekInFlight; long refusalAgeMs; const char *label; } cases[] = {
     { 0.0, 1, 0,     "pos 0, seek in flight, just refused" },
     { 0.0, 0, -1,    "pos 0, idle, never refused" },
     { 0.0, 0, 500,   "pos 0, refused 0.5 s ago" },
   };
-  int i, falhas = 0;
-  int n = (int)(sizeof casos / sizeof casos[0]);
+  int i, failures = 0;
+  int n = (int)(sizeof cases / sizeof cases[0]);
   for (i = 0; i < n; i++) {
-    int r = nv_intro_skip_ready(casos[i].pos, casos[i].seekInFlight, casos[i].recusa);
-    printf("  %-42s -> %d %s\n", casos[i].o, r, r == 1 ? "ok" : "FALSE");
-    if (r != 1) falhas++;
+    int r = nv_intro_skip_ready(cases[i].pos, cases[i].seekInFlight, cases[i].refusalAgeMs);
+    printf("  %-42s -> %d %s\n", cases[i].label, r, r == 1 ? "ok" : "FALSE");
+    if (r != 1) failures++;
   }
-  if (falhas) { printf("intro_skip_gate_6plus: %d false (the 4/5 gate leaked)\n", falhas); return 1; }
+  if (failures) { printf("intro_skip_gate_6plus: %d false (the 4/5 gate leaked)\n", failures); return 1; }
   printf("intro_skip_gate_6plus: ok (not 4/5: the skip behaves as before)\n");
   return 0;
 }

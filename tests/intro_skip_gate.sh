@@ -13,8 +13,8 @@ trap 'rm -rf "$DIR"' EXIT
 # not leak into 6+ builds.
 cc -Isrc -DNV_TPK40 -O1 -Wall -Wextra -o "$DIR/test" tests/intro_skip_gate.c
 "$DIR/test"
-cc -Isrc -O1 -Wall -Wextra -o "$DIR/sem40" tests/intro_skip_gate_6plus.c
-"$DIR/sem40"
+cc -Isrc -O1 -Wall -Wextra -o "$DIR/test_6plus" tests/intro_skip_gate_6plus.c
+"$DIR/test_6plus"
 
 # THE COUNTER IS PROCESS-WIDE, THE HOLD IS NOT. video_busca_falhas() only grows, so
 # player_abrir must SNAPSHOT it rather than zero the seen value: zeroing made the
@@ -28,4 +28,6 @@ grep -q 'skipRefusalsSeen = video_busca_falhas();' src/player.c || {
   echo "intro_skip_gate: FAILED - player_abrir does not snapshot video_busca_falhas()"; exit 1; }
 grep -q 'if (skipRefusalSeen) refusalAgeMs' src/player.c || {
   echo "intro_skip_gate: FAILED - the hold is not gated on a refusal from this playback"; exit 1; }
+grep -q 'intro_auto_marcar(skipLastType, 0.0);' src/player.c || {
+  echo "intro_skip_gate: FAILED - a refused auto-skip seek does not clear the segment mark for retry"; exit 1; }
 echo "intro_skip_gate call site: ok"
