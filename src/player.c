@@ -28,7 +28,7 @@
 #include "horafmt.h"
 #include "player.h"
 #include "doador_plat.h"   // NV_DOADOR: the donor notices
-#include "pulo.h"
+#include "intro_skip_gate.h"
 #include "legfontes.h"
 #include "memlog.h"
 #ifdef NV_HTTP_BUFFER_DIAG
@@ -554,34 +554,34 @@ static double posGravar(void) {
 #endif
   return p;
 }
-// CAN IT SEEK YET? The rule is in src/pulo.h so the test calls the same one
-// instead of a copy of it (tests/pulo_abertura.sh).
+// Can it seek yet? The rule lives in src/intro_skip_gate.h so the test calls the same
+// one instead of a copy (tests/intro_skip_gate.sh).
 //
 // The refused-seek state belongs to THIS playback, not to the process, and
 // player_abrir clears both. Without that the stamp came from the previous
 // session: a long earlier session made the age huge at the first frame, so the
 // wait never applied and the protection disappeared silently from the second
 // episode on.
-// Only the Tizen 4/5 build asks: on every other target nv_pulo_pode() answers
+// Only the Tizen 4/5 build asks: on every other target nv_intro_skip_ready() answers
 // yes without looking, so sampling the seek state there would be work for an
 // answer nobody reads.
 #ifdef NV_TPK40
-static unsigned puloRecusasVistas;   // video_busca_falhas() value already counted
-static Uint32 puloRecusaEm;          // when that refusal was seen
-static int puloRecusaVista;          // a refusal happened in THIS playback
+static unsigned skipRefusalsSeen;   // video_busca_falhas() value already counted
+static Uint32 skipRefusalAt;          // when that refusal was seen
+static int skipRefusalSeen;          // a refusal happened in THIS playback
 #endif
-static int podePular(void) {
+static int canSkip(void) {
 #ifdef NV_TPK40
-  long recusaHaMs = -1;
+  long refusalAgeMs = -1;
   unsigned r = video_busca_falhas();
   // THE COUNTER IS PROCESS-WIDE, THE HOLD IS NOT. `video_busca_falhas()` only grows,
   // so a refusal from an earlier episode read as a fresh one on every later open —
   // player_abrir used to zero the seen value, which made `r != vistas` true on the
   // first frame and held the skip for 2 s for no reason. Snapshot instead (as
   // vooFalhas does), and hold only when a refusal happened in this playback.
-  if (r != puloRecusasVistas) { puloRecusasVistas = r; puloRecusaEm = SDL_GetTicks(); puloRecusaVista = 1; }
-  if (puloRecusaVista) recusaHaMs = (long)(SDL_GetTicks() - puloRecusaEm);
-  return nv_pulo_pode((double)posSeg, video_busca_em_voo(), recusaHaMs);
+  if (r != skipRefusalsSeen) { skipRefusalsSeen = r; skipRefusalAt = SDL_GetTicks(); skipRefusalSeen = 1; }
+  if (skipRefusalSeen) refusalAgeMs = (long)(SDL_GetTicks() - skipRefusalAt);
+  return nv_intro_skip_ready((double)posSeg, video_busca_em_voo(), refusalAgeMs);
 #else
   return 1;
 #endif
@@ -2100,7 +2100,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   // from the previous session.
   // Snapshot, do not zero: the counter is process-wide, so zeroing made the first
   // frame of every later episode look like a brand new refusal.
-  puloRecusasVistas = video_busca_falhas(); puloRecusaEm = 0; puloRecusaVista = 0;
+  skipRefusalsSeen = video_busca_falhas(); skipRefusalAt = 0; skipRefusalSeen = 0;
 #endif
   // Titulo novo: um avanco em curso do anterior mandaria a posicao velha ao
   // pipeline novo assim que o silencio vencesse.
@@ -6089,7 +6089,7 @@ void player_atualizar(float dt, Uint32 agora) {
       !saindo && !erroFonte && !esperandoFonte && !pedFontes && !pedFaixas &&
       !stream_folha_aberta() && !faixas_aberta() && !episodios_aberto() &&
       !episodios_menu_aberto_qualquer() && !pausao_visivel() &&
-      !video_bufferando_ms() && !creditosAuto.buscaPendente && podePular()) {
+      !video_bufferando_ms() && !creditosAuto.buscaPendente && canSkip()) {
     double fimT = 0.0; int tipoT = 0;
     if (intro_auto_ativo(posSeg, &fimT, &tipoT) &&
         intro_auto_pular(tipoT, fimT, duracaoSeg, ajustes_pular_abertura(), ajustes_pular_resumo(),
