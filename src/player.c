@@ -568,13 +568,19 @@ static double posGravar(void) {
 #ifdef NV_TPK40
 static unsigned puloRecusasVistas;   // video_busca_falhas() value already counted
 static Uint32 puloRecusaEm;          // when that refusal was seen
+static int puloRecusaVista;          // a refusal happened in THIS playback
 #endif
 static int podePular(void) {
 #ifdef NV_TPK40
   long recusaHaMs = -1;
   unsigned r = video_busca_falhas();
-  if (r != puloRecusasVistas) { puloRecusasVistas = r; puloRecusaEm = SDL_GetTicks(); }
-  if (r) recusaHaMs = (long)(SDL_GetTicks() - puloRecusaEm);
+  // THE COUNTER IS PROCESS-WIDE, THE HOLD IS NOT. `video_busca_falhas()` only grows,
+  // so a refusal from an earlier episode read as a fresh one on every later open —
+  // player_abrir used to zero the seen value, which made `r != vistas` true on the
+  // first frame and held the skip for 2 s for no reason. Snapshot instead (as
+  // vooFalhas does), and hold only when a refusal happened in this playback.
+  if (r != puloRecusasVistas) { puloRecusasVistas = r; puloRecusaEm = SDL_GetTicks(); puloRecusaVista = 1; }
+  if (puloRecusaVista) recusaHaMs = (long)(SDL_GetTicks() - puloRecusaEm);
   return nv_pulo_pode((double)posSeg, video_busca_em_voo(), recusaHaMs);
 #else
   return 1;
@@ -2092,7 +2098,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
   // The refused-seek wait belongs to this playback: the refusal counter only
   // grows for the whole process, so without clearing here the stamp would come
   // from the previous session.
-  puloRecusasVistas = 0; puloRecusaEm = 0;
+  // Snapshot, do not zero: the counter is process-wide, so zeroing made the first
+  // frame of every later episode look like a brand new refusal.
+  puloRecusasVistas = video_busca_falhas(); puloRecusaEm = 0; puloRecusaVista = 0;
 #endif
   // Titulo novo: um avanco em curso do anterior mandaria a posicao velha ao
   // pipeline novo assim que o silencio vencesse.
