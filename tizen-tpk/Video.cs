@@ -429,7 +429,7 @@ namespace NuvioTpk
                     try {
                         var f = Volatile.Read(ref fio);
 #if NV_TPK40
-                        if (!buscando && f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
+                        if (!opening && !buscando && f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
 #else
                         if (f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
 #endif
@@ -443,7 +443,7 @@ namespace NuvioTpk
         void LerTique(FioVideo f, int minha, int ger)
         {
 #if NV_TPK40
-            if (buscando) { Volatile.Write(ref f.consulta, 0); return; }
+            if (opening || buscando) { Volatile.Write(ref f.consulta, 0); return; }
             var p = Volatile.Read(ref player);
             if (p == null || playerSessao != minha || minha != Volatile.Read(ref sessao)) { Volatile.Write(ref f.consulta, 0); return; }
             long inicio = Stopwatch.GetTimestamp();
@@ -462,7 +462,7 @@ namespace NuvioTpk
             } catch { }
             finally {
                 long ms = (Stopwatch.GetTimestamp() - inicio) * 1000 / Stopwatch.Frequency;
-                bool duringSeek = buscando || ger != Volatile.Read(ref posGer);
+                bool duringSeek = opening || buscando || ger != Volatile.Read(ref posGer);
                 if (ms >= 50) Log("[video] tpk consulta posicao levou " + ms + " ms (fio video)");
                 if (!duringSeek && minha == Volatile.Read(ref sessao)) {
                     if (failed || ms >= 4000) {
@@ -588,6 +588,7 @@ namespace NuvioTpk
                 minha = Interlocked.Increment(ref sessao);
 #if NV_TPK40
                 Volatile.Write(ref pollFailures, 0);
+                opening = false;
 #endif
                 fio?.Fechar();
                 var velho = player; player = null;
@@ -636,6 +637,9 @@ namespace NuvioTpk
             Volatile.Write(ref posAmostraTs, 0); posParadoMs = -1;
             buscando = false; buscaPend = pausaPend = -1;
             aspectoRecusado = false;
+#if NV_TPK40
+            opening = true;
+#endif
             try
             {
                 var p = new Player();
@@ -750,6 +754,9 @@ namespace NuvioTpk
                     if (retPousou >= 0) lock (trocaTrava) { if (minha == sessao && player == p) posMs = retPousou; }
                 }
                 p.Start();
+#if NV_TPK40
+                if (minha == Volatile.Read(ref sessao)) opening = false;
+#endif
                 windowMetrics.Invalidate();
                 AplicaVolume(p, "start");
                 NvVid.Evento(EV_TOCANDO, 0, 0);
@@ -801,6 +808,12 @@ namespace NuvioTpk
                 Log("abrir: " + e);
                 NvVid.Evento(EV_ERRO, -1, 0);
             }
+#if NV_TPK40
+            finally
+            {
+                if (minha == Volatile.Read(ref sessao)) opening = false;
+            }
+#endif
         }
 
         // CANARIO (#137, Samsung TV Plus tocando por baixo do Nuvio). O relato:
@@ -903,6 +916,7 @@ namespace NuvioTpk
 
 #if NV_TPK40
         volatile bool buscando;
+        volatile bool opening;
         int pollFailures;
 #else
         bool buscando;
