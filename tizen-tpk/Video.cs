@@ -428,7 +428,7 @@ namespace NuvioTpk
                     Volatile.Write(ref relogioVivo, Stopwatch.GetTimestamp());
                     try {
                         var f = Volatile.Read(ref fio);
-#if TIZEN40
+#if NV_TPK40
                         if (!buscando && f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
 #else
                         if (f != null && Interlocked.Exchange(ref f.consulta, 1) == 0)
@@ -442,7 +442,7 @@ namespace NuvioTpk
 
         void LerTique(FioVideo f, int minha, int ger)
         {
-#if TIZEN40
+#if NV_TPK40
             if (buscando) { Volatile.Write(ref f.consulta, 0); return; }
             var p = Volatile.Read(ref player);
             if (p == null || playerSessao != minha || minha != Volatile.Read(ref sessao)) { Volatile.Write(ref f.consulta, 0); return; }
@@ -586,7 +586,7 @@ namespace NuvioTpk
             lock (trocaTrava)
             {
                 minha = Interlocked.Increment(ref sessao);
-#if TIZEN40
+#if NV_TPK40
                 Volatile.Write(ref pollFailures, 0);
 #endif
                 fio?.Fechar();
@@ -901,7 +901,7 @@ namespace NuvioTpk
 
         bool Liberar(ref Player p) { if (!Liberar(p)) return false; Volatile.Write(ref p, null); return true; }
 
-#if TIZEN40
+#if NV_TPK40
         volatile bool buscando;
         int pollFailures;
 #else
@@ -1011,7 +1011,7 @@ namespace NuvioTpk
                 return;
             }
             catch (Exception e) { Log("buscar: " + e.Message); NvVid.Evento(EV_BUSCA_FALHOU, ms, 0); return; }
-#if TIZEN40
+#if NV_TPK40
             finally { if (!expirou && minha == Volatile.Read(ref sessao)) { Volatile.Write(ref pollFailures, 0); buscando = false; } }
 #else
             finally { if (!expirou && minha == Volatile.Read(ref sessao)) buscando = false; }
